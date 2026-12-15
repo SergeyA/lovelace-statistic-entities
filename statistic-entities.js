@@ -398,14 +398,7 @@ const parseCardConfig = (config) => {
     };
   });
 
-  return {
-    config: {
-      title: config.title,
-      icon: config.icon,
-      collectionKey: config.collection_key,
-    },
-    rows,
-  };
+  return rows;
 };
 
 const getNumberLocale = (locale) => {
@@ -583,6 +576,8 @@ class StatisticEntitiesCard extends HTMLElement {
     this._config = undefined;
     this._rows = [];
     this._rowViews = [];
+    this._styleEl = undefined;
+    this._cardEl = undefined;
     this._statesEl = undefined;
     this._headerEl = undefined;
     this._headerIconEl = undefined;
@@ -612,9 +607,11 @@ class StatisticEntitiesCard extends HTMLElement {
   }
 
   setConfig(config) {
-    const parsed = parseCardConfig(config);
-    this._config = parsed.config;
-    this._rows = parsed.rows;
+    const rows = parseCardConfig(config);
+    // Keep the full original config so integrations like card-mod can read
+    // card_mod and type directly from the card element.
+    this._config = config;
+    this._rows = rows;
 
     this._refreshId += 1;
     this._metadataRequestId += 1;
@@ -746,23 +743,62 @@ class StatisticEntitiesCard extends HTMLElement {
     if (!root) {
       return;
     }
-    root.innerHTML = `
-      <style>${CARD_STYLES}</style>
-      <ha-card>
-        <div class="card-header" id="header" hidden>
-          <h1 class="title">
-            <ha-icon id="header-icon" hidden></ha-icon>
-            <span id="title-text"></span>
-          </h1>
-        </div>
-        <div class="states" id="states" role="list"></div>
-      </ha-card>
-    `;
 
-    this._headerEl = root.querySelector("#header");
-    this._headerIconEl = root.querySelector("#header-icon");
-    this._titleEl = root.querySelector("#title-text");
-    this._statesEl = root.querySelector("#states");
+    if (!this._styleEl || !root.contains(this._styleEl)) {
+      const styleEl = document.createElement("style");
+      styleEl.id = "statistic-entities-style";
+      styleEl.textContent = CARD_STYLES;
+      root.prepend(styleEl);
+      this._styleEl = styleEl;
+    } else if (this._styleEl.textContent !== CARD_STYLES) {
+      this._styleEl.textContent = CARD_STYLES;
+    }
+
+    if (!this._cardEl || !root.contains(this._cardEl)) {
+      const cardEl = document.createElement("ha-card");
+
+      const headerEl = document.createElement("div");
+      headerEl.className = "card-header";
+      headerEl.id = "header";
+      headerEl.hidden = true;
+
+      const titleEl = document.createElement("h1");
+      titleEl.className = "title";
+
+      const headerIconEl = document.createElement("ha-icon");
+      headerIconEl.id = "header-icon";
+      headerIconEl.hidden = true;
+
+      const titleTextEl = document.createElement("span");
+      titleTextEl.id = "title-text";
+
+      titleEl.append(headerIconEl, titleTextEl);
+      headerEl.appendChild(titleEl);
+
+      const statesEl = document.createElement("div");
+      statesEl.className = "states";
+      statesEl.id = "states";
+      statesEl.setAttribute("role", "list");
+      statesEl.addEventListener("click", this._handleRowClick);
+      statesEl.addEventListener("keydown", this._handleRowKeydown);
+
+      cardEl.append(headerEl, statesEl);
+      root.appendChild(cardEl);
+
+      this._cardEl = cardEl;
+      this._headerEl = headerEl;
+      this._headerIconEl = headerIconEl;
+      this._titleEl = titleTextEl;
+      this._statesEl = statesEl;
+    }
+
+    // Remove only row elements created by this card; foreign nodes added to
+    // the shadow root (for example by card-mod) must be preserved.
+    for (const view of this._rowViews) {
+      if (view.element.parentNode === this._statesEl) {
+        this._statesEl.removeChild(view.element);
+      }
+    }
     this._rowViews = [];
 
     if (!this._statesEl) {
@@ -773,8 +809,6 @@ class StatisticEntitiesCard extends HTMLElement {
       this._rowViews.push(rowView);
       this._statesEl.appendChild(rowView.element);
     }
-    this._statesEl.addEventListener("click", this._handleRowClick);
-    this._statesEl.addEventListener("keydown", this._handleRowKeydown);
   }
 
   _createRowView(row) {

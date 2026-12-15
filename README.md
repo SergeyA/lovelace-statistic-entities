@@ -164,6 +164,42 @@ entities:
     name: Selected period
 ```
 
+## Styling with card-mod
+
+The card supports [card-mod](https://github.com/thomasloven/lovelace-card-mod) 4.x. The title and rows are plain elements inside the card's open shadow root, so they can be styled with regular selectors (no `$` combinators are needed):
+
+```yaml
+type: custom:statistic-entities
+title: Degree days
+entities:
+  - entity: sensor.udelnyi_raskhod_tepla_na_1_k_s_m2
+    stat_type: mean
+    name: Daily average
+    period:
+      rolling_window:
+        duration:
+          days: 1
+card_mod:
+  style: |
+    .card-header .title {
+      font-size: 22px;
+    }
+    .row .info {
+      padding-inline-start: 12px; /* gap between icon and name */
+      padding-inline-end: 6px;    /* gap between name and value */
+    }
+```
+
+The title font size can also be changed via the `--ha-font-size-xl` CSS variable:
+
+```yaml
+card_mod:
+  style: |
+    :host {
+      --ha-font-size-xl: 22px;
+    }
+```
+
 ## Notes
 
 - Statistics are fetched from Home Assistant's recorder (`recorder/statistic_during_period`) and refreshed every 5 minutes.
