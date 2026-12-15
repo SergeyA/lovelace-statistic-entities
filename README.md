@@ -228,7 +228,8 @@ To style **all rows** uniformly (both statistic rows and standard entities rows)
 | `--statistic-entities-row-icon-container-size` | `40px` | Icon container size (`state-badge`) and row height. |
 | `--statistic-entities-row-icon-size` | `24px` | Icon size (`--mdc-icon-size`). |
 | `--statistic-entities-row-font-size` | `inherit` | Row text font size. |
-| `--statistic-entities-input-width` | `auto` | Width of input fields in native rows (`number`, `input_number`, `input_text`). |
+| `--statistic-entities-input-width` | `auto` | Fixed width of input fields in native rows (`number`, `input_number`, `input_text`). Overrides any existing width. |
+| `--statistic-entities-input-max-width` | `none` | Maximum width cap for input fields. Does not change fields that are already narrower. |
 | `--statistic-entities-input-height` | `56px` | Height of the `ha-input` field in native rows. |
 | `--statistic-entities-input-font-size` | `inherit` | Font size of input fields. |
 | `--statistic-entities-input-padding-top` | `var(--ha-space-3)` | Top padding of the inner input element. |
@@ -262,7 +263,7 @@ card_mod:
       --statistic-entities-row-info-padding-end: 4px;
       --statistic-entities-row-icon-container-size: 32px;
       --statistic-entities-row-icon-size: 18px;
-      --statistic-entities-input-width: 90px;
+      --statistic-entities-input-max-width: 160px;
       --statistic-entities-input-height: 40px;
       --statistic-entities-slider-max-width: 120px;
     }

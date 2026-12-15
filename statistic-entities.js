@@ -677,16 +677,23 @@ const NATIVE_INPUT_STYLE = `
   .flex.box {
     flex-grow: 0;
     width: var(--statistic-entities-input-width, auto);
+    max-width: var(--statistic-entities-input-max-width, none);
   }
 
   .flex.box ha-input {
     width: 100%;
-    max-width: var(--statistic-entities-input-width, none);
+    max-width: var(
+      --statistic-entities-input-max-width,
+      var(--statistic-entities-input-width, none)
+    );
   }
 
   hui-generic-entity-row > ha-input {
     width: var(--statistic-entities-input-width, 100%);
-    max-width: var(--statistic-entities-input-width, none);
+    max-width: var(
+      --statistic-entities-input-max-width,
+      var(--statistic-entities-input-width, none)
+    );
     margin-inline-start: auto;
   }
 
