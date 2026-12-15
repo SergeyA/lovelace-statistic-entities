@@ -7,8 +7,9 @@ A Home Assistant Lovelace card that combines the built-in **Entities** and **Sta
 - Entities-card style layout with a title, per-row icons, names, values, and units.
 - Supports all statistic card period types: calendar, fixed period, rolling window, and energy date selection.
 - Multiple rows can show different statistics and different periods for the same entity.
+- Can be used instead of the standard Entities card: rows without statistic options are rendered with Home Assistant's native entities row components.
 - Uses Home Assistant number formatting, locale settings, and entity display precision.
-- Clicking an entity row opens the entity's more-info dialog.
+- Clicking a statistic row opens the entity's more-info dialog.
 - No visual editor; configure the card in YAML.
 
 ## Installation
@@ -62,6 +63,49 @@ entities:
           days: 31
 ```
 
+## Using as an entities card replacement
+
+Rows without statistic options are rendered by Home Assistant's own entities row components (`loadCardHelpers().createRowElement`), so standard row types, actions, toggles, `secondary_info`, `section`, `divider`, `attribute`, `conditional`, `custom:` rows, and other entities card row features work natively. Statistic rows and regular entities rows can be mixed in any order:
+
+```yaml
+type: custom:statistic-entities
+title: Boiler room
+entities:
+  - entity: switch.boiler
+  - entity: sensor.room_temperature
+    name: Current temperature
+  - type: section
+    label: Statistics
+  - entity: sensor.udelnyi_raskhod_tepla_na_1_k_s_m2
+    stat_type: mean
+    name: Daily average
+    period:
+      rolling_window:
+        duration:
+          days: 1
+  - type: divider
+```
+
+A row is treated as a statistic row when it has an explicit `stat_type`, `period`, or `energy_date_selection: true`. Otherwise it is passed to the standard Home Assistant row factory.
+
+If card-level `stat_type`, `period`, or `energy_date_selection` defaults are set, entity rows without an explicit `type` remain statistic rows. To use a regular entities row in that case, specify its row type explicitly (for example `type: simple-entity`):
+
+```yaml
+type: custom:statistic-entities
+stat_type: mean
+period:
+  calendar:
+    period: day
+entities:
+  - entity: sensor.udelnyi_raskhod_tepla_na_1_k_s_m2
+    name: Daily average
+  - entity: switch.boiler
+    type: simple-entity
+    name: Boiler switch
+```
+
+Supported entities card options: `title`, `icon`, `color`, `state_color`, all standard row options, and special row types. Not supported yet: `header`, `footer`, `show_header_toggle`, and `theme`.
+
 ## Configuration
 
 ### Card options
@@ -71,26 +115,30 @@ entities:
 | `type` | string | Yes | `custom:statistic-entities` |
 | `title` | string | No | Card title. |
 | `icon` | string | No | Icon displayed in the card header. |
-| `entities` | list | Yes | List of entity rows (see below). |
-| `stat_type` | string | No | Default `stat_type` for rows that do not define their own. |
-| `period` | map \| string | No | Default `period` for rows that do not define their own. |
-| `energy_date_selection` | boolean | No | Use the energy date selection for rows without a `period`. |
+| `entities` | list | Yes | List of rows (see below). |
+| `stat_type` | string | No | Default `stat_type` for statistic rows that do not define their own. |
+| `period` | map \| string | No | Default `period` for statistic rows that do not define their own. |
+| `energy_date_selection` | boolean | No | Use the energy date selection for statistic rows without a `period`. |
 | `collection_key` | string | No | Custom energy collection key (must start with `energy_`). |
+| `color` | string | No | Icon color for standard entity rows. Defaults to `state` as in the entities card. |
+| `state_color` | boolean | No | Legacy alias that maps to `color: state` or `color: none` for standard rows. |
 
 ### Entity options
 
 | Name | Type | Required | Description |
 | --- | --- | --- | --- |
-| `entity` | string | Yes | Entity ID with statistics, or an external statistic ID containing `:`. |
-| `stat_type` | string | Yes* | Statistic type: `mean`, `min`, `max`, or `change`. |
-| `period` | map \| string | Yes* | Period configuration (see below). |
+| `entity` | string | Yes* | Entity ID with statistics, or an external statistic ID containing `:`. |
+| `stat_type` | string | Yes** | Statistic type: `mean`, `min`, `max`, or `change`. |
+| `period` | map \| string | Yes** | Period configuration (see below). |
 | `name` | string | No | Overrides the entity name. Defaults to the entity name or statistic metadata name. |
 | `icon` | string | No | Overrides the entity icon. |
 | `unit` | string | No | Overrides the displayed unit of measurement. |
 | `energy_date_selection` | boolean | No | Use the energy date selection for this row. |
 | `collection_key` | string | No | Per-row energy collection key (must start with `energy_`). |
+| `type` | string | No | Standard entities row type (for example `simple-entity`). Forces a regular entities row. |
 
-\* `stat_type` and `period` are required unless defaults are provided at the card level.
+\* Required for entity rows; rows with an explicit `type` (such as `section` or `divider`) may omit `entity`.<br>
+\*\* Required for statistic rows unless defaults are provided at the card level.
 
 ### Period options
 
@@ -166,7 +214,22 @@ entities:
 
 ## Styling with card-mod
 
-The card supports [card-mod](https://github.com/thomasloven/lovelace-card-mod) 4.x. The title and rows are plain elements inside the card's open shadow root, so they can be styled with regular selectors (no `$` combinators are needed):
+The card supports [card-mod](https://github.com/thomasloven/lovelace-card-mod) 4.x. The header and list container are single elements inside the card's open shadow root and can be styled with regular selectors (no `$` combinators):
+
+- `.card-header .title` — card title;
+- `.states` — rows container (`gap` and `padding-bottom`).
+
+To style **all rows** uniformly (both statistic rows and standard entities rows), use the following CSS custom properties:
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `--statistic-entities-row-info-padding-start` | `16px` | Gap between icon and row name. |
+| `--statistic-entities-row-info-padding-end` | `8px` | Gap between row name and value. |
+| `--statistic-entities-row-icon-container-size` | `40px` | Icon container size (`state-badge`) and row height. |
+| `--statistic-entities-row-icon-size` | `24px` | Icon size (`--mdc-icon-size`). |
+| `--statistic-entities-row-font-size` | `inherit` | Row text font size. |
+
+The card applies these variables in its own statistic rows and automatically injects a small stylesheet into native `hui-generic-entity-row` shadow roots used by standard entities rows. Because CSS custom properties inherit through shadow DOM, setting the variables on `:host` is enough to style every row:
 
 ```yaml
 type: custom:statistic-entities
@@ -182,15 +245,22 @@ entities:
 card_mod:
   style: |
     .card-header .title {
-      font-size: 22px;
+      font-size: 17px;
+      line-height: 17px;
     }
-    .row .info {
-      padding-inline-start: 12px; /* gap between icon and name */
-      padding-inline-end: 6px;    /* gap between name and value */
+    .states {
+      gap: 2px;
+      padding-bottom: 8px;
+    }
+    :host {
+      --statistic-entities-row-info-padding-start: 4px;
+      --statistic-entities-row-info-padding-end: 4px;
+      --statistic-entities-row-icon-container-size: 32px;
+      --statistic-entities-row-icon-size: 18px;
     }
 ```
 
-The title uses the same header typography as the standard entities card, so its font size can also be changed via the `--ha-card-header-font-size` CSS variable:
+The title also honors the standard `--ha-card-header-font-size` variable:
 
 ```yaml
 card_mod:
@@ -199,6 +269,8 @@ card_mod:
       --ha-card-header-font-size: 22px;
     }
 ```
+
+The row variables cover native rows based on `hui-generic-entity-row` (simple, sensor, toggle, button, number, select, text, time, and similar rows). Complex rows with custom layouts (for example `climate` or `media_player`) may require card-mod `$` selectors. The stylesheet is injected asynchronously after a native row renders, with retries for lazily loaded rows.
 
 ## Notes
 

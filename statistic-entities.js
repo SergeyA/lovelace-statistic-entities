@@ -307,10 +307,24 @@ const normalizePeriod = (period, label) => {
   return { rolling_window: rollingWindow };
 };
 
+const isCustomType = (type) =>
+  typeof type === "string" && type.startsWith("custom:");
+
+const migrateRowStateColor = (rowConfig) => {
+  if (rowConfig.state_color === undefined) {
+    return rowConfig;
+  }
+  const { state_color, ...rest } = rowConfig;
+  return {
+    color: state_color ? "state" : "none",
+    ...rest,
+  };
+};
+
 /**
- * Validates the card configuration and returns normalized card settings
- * and row definitions. Throws an Error with a user-facing message on
- * invalid configuration.
+ * Validates the card configuration and returns normalized row definitions.
+ * Rows with statistic options become statistic rows; all other rows are
+ * passed to the standard Home Assistant entities row factory.
  */
 const parseCardConfig = (config) => {
   if (!isPlainObject(config)) {
@@ -340,13 +354,65 @@ const parseCardConfig = (config) => {
     }
   }
 
+  const hasStatDefaults =
+    defaultStatType !== undefined ||
+    defaultPeriod !== undefined ||
+    cardEnergySelection;
+
+  let cardColor = config.color;
+  if (cardColor === undefined) {
+    cardColor = config.state_color === false ? "none" : "state";
+  }
+
   const rows = config.entities.map((rawEntity, index) => {
     const label = `Entity ${index + 1}`;
-    const item =
-      typeof rawEntity === "string" ? { entity: rawEntity } : rawEntity;
-    if (!isPlainObject(item)) {
+    const isString = typeof rawEntity === "string";
+    if (!isString && !isPlainObject(rawEntity)) {
       throw new Error(`${label}: must be an object or an entity id`);
     }
+    const item = isString ? { entity: rawEntity } : rawEntity;
+
+    const hasExplicitStatOptions =
+      item.stat_type !== undefined ||
+      item.period !== undefined ||
+      item.energy_date_selection === true;
+    const isTypedRow = item.type !== undefined;
+    const isStatRow =
+      hasExplicitStatOptions ||
+      (hasStatDefaults && !isTypedRow && item.entity !== undefined);
+
+    if (!isStatRow) {
+      let standardConfig = isString ? { entity: rawEntity } : { ...rawEntity };
+      if (!isCustomType(standardConfig.type)) {
+        standardConfig = migrateRowStateColor(standardConfig);
+      }
+      if (standardConfig.type === undefined) {
+        if (
+          typeof standardConfig.entity !== "string" ||
+          standardConfig.entity === ""
+        ) {
+          throw new Error(`${label}: "entity" is required`);
+        }
+        if (!isValidEntityId(standardConfig.entity)) {
+          throw new Error(
+            `${label}: invalid entity "${standardConfig.entity}"`
+          );
+        }
+      }
+      if (
+        cardColor !== undefined &&
+        standardConfig.color === undefined &&
+        !isCustomType(standardConfig.type)
+      ) {
+        standardConfig.color = cardColor;
+      }
+      return {
+        kind: "standard",
+        index,
+        config: standardConfig,
+      };
+    }
+
     if (typeof item.entity !== "string" || item.entity === "") {
       throw new Error(`${label}: "entity" is required`);
     }
@@ -386,6 +452,7 @@ const parseCardConfig = (config) => {
     }
 
     return {
+      kind: "stat",
       index,
       entity: item.entity,
       statType,
@@ -492,6 +559,7 @@ const CARD_STYLES = `
     align-items: center;
     flex-direction: row;
     width: 100%;
+    font-size: var(--statistic-entities-row-font-size, inherit);
     outline: none;
     transition: background-color 180ms ease-in-out;
   }
@@ -504,27 +572,48 @@ const CARD_STYLES = `
     background-color: var(--primary-background-color);
   }
 
+  .standard-row {
+    position: relative;
+  }
+
+  .standard-row > * {
+    overflow: clip visible;
+  }
+
+  .states:first-child > div:first-child > hui-section-row::part(divider) {
+    display: none;
+  }
+
+  .states:first-child > div:first-child > hui-section-row::part(label) {
+    margin-top: 0;
+  }
+
+  .standard-row-fallback {
+    padding: 8px 16px;
+    color: var(--error-color, #db4437);
+  }
+
   .icon-wrap {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    flex: 0 0 40px;
-    width: 40px;
-    height: 40px;
+    flex: 0 0 var(--statistic-entities-row-icon-container-size, 40px);
+    width: var(--statistic-entities-row-icon-container-size, 40px);
+    height: var(--statistic-entities-row-icon-container-size, 40px);
     box-sizing: border-box;
     border-radius: var(--state-badge-border-radius, 50%);
     color: var(--state-icon-color, #44739e);
   }
 
   .entity-icon {
-    --mdc-icon-size: 24px;
+    --mdc-icon-size: var(--statistic-entities-row-icon-size, 24px);
   }
 
   .info {
     flex: 1 1 30%;
     min-width: 0;
-    padding-inline-start: 16px;
-    padding-inline-end: 8px;
+    padding-inline-start: var(--statistic-entities-row-info-padding-start, 16px);
+    padding-inline-end: var(--statistic-entities-row-info-padding-end, 8px);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -556,6 +645,33 @@ const CARD_STYLES = `
   }
 `;
 
+/**
+ * Styles injected into native hui-generic-entity-row shadow roots so the
+ * same card-level CSS variables apply to both statistic and standard rows.
+ */
+const NATIVE_ROW_STYLE = `
+  .row .info {
+    padding-left: var(--statistic-entities-row-info-padding-start, 16px);
+    padding-right: var(--statistic-entities-row-info-padding-end, 8px);
+    padding-inline-start: var(--statistic-entities-row-info-padding-start, 16px);
+    padding-inline-end: var(--statistic-entities-row-info-padding-end, 8px);
+  }
+
+  .row state-badge {
+    width: var(--statistic-entities-row-icon-container-size, 40px);
+    height: var(--statistic-entities-row-icon-container-size, 40px);
+    flex: 0 0 var(--statistic-entities-row-icon-container-size, 40px);
+    --mdc-icon-size: var(--statistic-entities-row-icon-size, 24px);
+  }
+
+  .row {
+    font-size: var(--statistic-entities-row-font-size, inherit);
+  }
+`;
+
+const NATIVE_ROW_STYLE_RETRY_MS = 100;
+const NATIVE_ROW_STYLE_MAX_ATTEMPTS = 10;
+
 class StatisticEntitiesCard extends HTMLElement {
   constructor() {
     super();
@@ -565,6 +681,7 @@ class StatisticEntitiesCard extends HTMLElement {
     this._config = undefined;
     this._rows = [];
     this._rowViews = [];
+    this._standardRowViews = [];
     this._styleEl = undefined;
     this._cardEl = undefined;
     this._statesEl = undefined;
@@ -590,9 +707,13 @@ class StatisticEntitiesCard extends HTMLElement {
     this._energyRetryTimer = undefined;
 
     this._localeKey = undefined;
+    this._helpersPromise = undefined;
+    this._renderToken = 0;
 
     this._handleRowClick = this._handleRowClick.bind(this);
     this._handleRowKeydown = this._handleRowKeydown.bind(this);
+    this._handleRowVisibilityChanged =
+      this._handleRowVisibilityChanged.bind(this);
   }
 
   setConfig(config) {
@@ -621,6 +742,7 @@ class StatisticEntitiesCard extends HTMLElement {
     const previousConnection = this._hass?.connection;
     const previousLocaleKey = this._localeKey;
     this._hass = hass;
+    this._forwardHassToStandardRows(hass);
 
     if (!this._config) {
       return;
@@ -663,11 +785,25 @@ class StatisticEntitiesCard extends HTMLElement {
 
   connectedCallback() {
     this._connected = true;
+    this.addEventListener(
+      "row-visibility-changed",
+      this._handleRowVisibilityChanged
+    );
     this._start();
+    for (const view of this._standardRowViews) {
+      if (view.element && !view.nativeStyled && view.styleTimer === undefined) {
+        this._styleNativeRow(view, this._renderToken).catch(() => {});
+      }
+    }
   }
 
   disconnectedCallback() {
     this._connected = false;
+    this.removeEventListener(
+      "row-visibility-changed",
+      this._handleRowVisibilityChanged
+    );
+    this._cleanupStandardRowStyleTimers();
     this._refreshId += 1;
     this._metadataRequestId += 1;
     this._fetchStarted = false;
@@ -733,6 +869,9 @@ class StatisticEntitiesCard extends HTMLElement {
       return;
     }
 
+    this._renderToken += 1;
+    const renderToken = this._renderToken;
+
     if (!this._styleEl || !root.contains(this._styleEl)) {
       const styleEl = document.createElement("style");
       styleEl.id = "statistic-entities-style";
@@ -789,14 +928,260 @@ class StatisticEntitiesCard extends HTMLElement {
       }
     }
     this._rowViews = [];
+    this._cleanupStandardRowStyleTimers();
+    for (const view of this._standardRowViews) {
+      if (view.wrapper.parentNode === this._statesEl) {
+        this._statesEl.removeChild(view.wrapper);
+      }
+    }
+    this._standardRowViews = [];
 
     if (!this._statesEl) {
       return;
     }
     for (const row of this._rows) {
-      const rowView = this._createRowView(row);
-      this._rowViews.push(rowView);
-      this._statesEl.appendChild(rowView.element);
+      if (row.kind === "standard") {
+        const wrapper = document.createElement("div");
+        wrapper.className = "standard-row";
+        wrapper.dataset.index = String(row.index);
+        const view = {
+          row,
+          wrapper,
+          element: undefined,
+          attempted: false,
+        };
+        this._standardRowViews.push(view);
+        this._statesEl.appendChild(wrapper);
+      } else {
+        const rowView = this._createRowView(row);
+        this._rowViews.push(rowView);
+        this._statesEl.appendChild(rowView.element);
+      }
+    }
+    if (this._standardRowViews.length > 0) {
+      this._hydrateStandardRows(renderToken);
+    }
+  }
+
+  _forwardHassToStandardRows(hass) {
+    for (const view of this._standardRowViews) {
+      if (view.element) {
+        view.element.hass = hass;
+      }
+    }
+  }
+
+  _getCardHelpers() {
+    if (!this._helpersPromise) {
+      if (
+        typeof window !== "undefined" &&
+        typeof window.loadCardHelpers === "function"
+      ) {
+        this._helpersPromise = Promise.resolve()
+          .then(() => window.loadCardHelpers())
+          .catch((err) => {
+            console.warn(
+              "[statistic-entities] Failed to load Home Assistant card helpers",
+              err
+            );
+            return undefined;
+          });
+      } else {
+        this._helpersPromise = Promise.resolve(undefined);
+      }
+    }
+    return this._helpersPromise;
+  }
+
+  async _hydrateStandardRows(renderToken) {
+    const pending = this._standardRowViews.filter((view) => !view.attempted);
+    if (pending.length === 0) {
+      return;
+    }
+    for (const view of pending) {
+      view.attempted = true;
+    }
+
+    const helpers = await this._getCardHelpers();
+    if (renderToken !== this._renderToken) {
+      return;
+    }
+
+    for (const view of pending) {
+      if (!this._standardRowViews.includes(view)) {
+        continue;
+      }
+      let element;
+      if (helpers && typeof helpers.createRowElement === "function") {
+        try {
+          element = helpers.createRowElement(view.row.config);
+        } catch (err) {
+          console.warn(
+            "[statistic-entities] Failed to create standard entities row",
+            err
+          );
+        }
+      }
+      if (!element) {
+        const fallback = document.createElement("div");
+        fallback.className = "standard-row-fallback";
+        fallback.textContent =
+          view.row.config?.entity || view.row.config?.type || "Unsupported row";
+        view.wrapper.appendChild(fallback);
+        continue;
+      }
+      view.element = element;
+      if (this._hass) {
+        element.hass = this._hass;
+      }
+      view.wrapper.appendChild(element);
+      this._styleNativeRow(view, renderToken).catch(() => {});
+    }
+  }
+
+  _cleanupStandardRowStyleTimers() {
+    for (const view of this._standardRowViews) {
+      if (view.styleTimer !== undefined) {
+        clearTimeout(view.styleTimer);
+        view.styleTimer = undefined;
+      }
+    }
+  }
+
+  _isStandardRowViewActive(view, renderToken) {
+    return (
+      renderToken === this._renderToken &&
+      this._standardRowViews.includes(view)
+    );
+  }
+
+  async _waitForElement(element) {
+    if (!element) {
+      return;
+    }
+    if (
+      typeof element.localName === "string" &&
+      element.localName.includes("-") &&
+      typeof customElements !== "undefined" &&
+      typeof customElements.whenDefined === "function"
+    ) {
+      try {
+        await customElements.whenDefined(element.localName);
+      } catch (_err) {
+        // Ignore and continue with the regular update wait.
+      }
+    }
+    if (
+      element.updateComplete &&
+      typeof element.updateComplete.then === "function"
+    ) {
+      try {
+        await element.updateComplete;
+      } catch (_err) {
+        // Ignore update errors; the row will keep retrying.
+      }
+    }
+  }
+
+  _findGenericRows(element) {
+    const results = [];
+    const visited = new Set();
+    const visit = (node) => {
+      if (!node || visited.has(node)) {
+        return;
+      }
+      visited.add(node);
+      if (node.localName === "hui-generic-entity-row") {
+        results.push(node);
+        return;
+      }
+      if (node.shadowRoot) {
+        visit(node.shadowRoot);
+      }
+      if (node.children) {
+        for (const child of node.children) {
+          visit(child);
+        }
+      }
+    };
+    visit(element);
+    return results;
+  }
+
+  _injectNativeRowStyle(genericRow) {
+    const shadowRoot = genericRow.shadowRoot;
+    if (!shadowRoot) {
+      return false;
+    }
+    if (shadowRoot.querySelector("style[data-statistic-entities-row-style]")) {
+      return true;
+    }
+    const styleEl = document.createElement("style");
+    styleEl.setAttribute("data-statistic-entities-row-style", "");
+    styleEl.textContent = NATIVE_ROW_STYLE;
+    shadowRoot.appendChild(styleEl);
+    return true;
+  }
+
+  _scheduleNativeRowStyleRetry(view, renderToken) {
+    if (view.styleTimer !== undefined) {
+      return;
+    }
+    view.styleTimer = setTimeout(() => {
+      view.styleTimer = undefined;
+      if (!this._isStandardRowViewActive(view, renderToken)) {
+        return;
+      }
+      this._styleNativeRow(view, renderToken).catch(() => {});
+    }, NATIVE_ROW_STYLE_RETRY_MS);
+  }
+
+  async _styleNativeRow(view, renderToken) {
+    if (!this._isStandardRowViewActive(view, renderToken)) {
+      return;
+    }
+    const element = view.element;
+    if (!element) {
+      return;
+    }
+
+    await this._waitForElement(element);
+    if (!this._isStandardRowViewActive(view, renderToken)) {
+      return;
+    }
+
+    const genericRows = this._findGenericRows(element);
+    let applied = false;
+    for (const genericRow of genericRows) {
+      await this._waitForElement(genericRow);
+      if (!this._isStandardRowViewActive(view, renderToken)) {
+        return;
+      }
+      if (this._injectNativeRowStyle(genericRow)) {
+        applied = true;
+      }
+    }
+
+    if (applied) {
+      view.nativeStyled = true;
+      return;
+    }
+
+    if (!this._connected) {
+      return;
+    }
+    view.styleAttempts = (view.styleAttempts || 0) + 1;
+    if (view.styleAttempts > NATIVE_ROW_STYLE_MAX_ATTEMPTS) {
+      return;
+    }
+    this._scheduleNativeRowStyleRetry(view, renderToken);
+  }
+
+  _handleRowVisibilityChanged(event) {
+    const rowElement = event.detail?.row;
+    const wrapper = rowElement?.parentElement;
+    if (wrapper && wrapper.classList.contains("standard-row")) {
+      wrapper.hidden = event.detail.value === false;
     }
   }
 
@@ -839,11 +1224,7 @@ class StatisticEntitiesCard extends HTMLElement {
     if (!this._config) {
       return;
     }
-    if (
-      !this._statesEl ||
-      !this._rowViews ||
-      this._rowViews.length !== this._rows.length
-    ) {
+    if (!this._statesEl || !this._rowViews) {
       this._renderCard();
     }
     if (!this._headerEl) {
@@ -915,13 +1296,13 @@ class StatisticEntitiesCard extends HTMLElement {
   }
 
   _hasEnergyRows() {
-    return this._rows.some((row) => row.energy);
+    return this._rows.some((row) => row.kind === "stat" && row.energy);
   }
 
   _effectiveEnergyKeys() {
     const keys = new Set();
     for (const row of this._rows) {
-      if (row.energy) {
+      if (row.kind === "stat" && row.energy) {
         keys.add(this._energyConnectionKey(row.collectionKey));
       }
     }
@@ -1058,7 +1439,13 @@ class StatisticEntitiesCard extends HTMLElement {
     if (!this._hass || !this._config || this._metadataLoading) {
       return;
     }
-    const ids = [...new Set(this._rows.map((row) => row.entity))];
+    const ids = [
+      ...new Set(
+        this._rows
+          .filter((row) => row.kind === "stat")
+          .map((row) => row.entity)
+      ),
+    ];
     if (ids.length === 0) {
       this._metadata = new Map();
       this._metadataLoaded = true;
@@ -1144,6 +1531,9 @@ class StatisticEntitiesCard extends HTMLElement {
   }
 
   _getRowRequest(row) {
+    if (!row || row.kind !== "stat") {
+      return undefined;
+    }
     if (row.energy) {
       const key = this._energyConnectionKey(row.collectionKey);
       const selection = this._energyPeriods.get(key);
@@ -1185,6 +1575,9 @@ class StatisticEntitiesCard extends HTMLElement {
 
     const requests = new Map();
     for (const row of this._rows) {
+      if (row.kind !== "stat") {
+        continue;
+      }
       const request = this._getRowRequest(row);
       if (!request || requests.has(request.key)) {
         continue;
