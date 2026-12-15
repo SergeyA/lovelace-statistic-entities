@@ -106,6 +106,31 @@ entities:
 
 Supported entities card options: `title`, `icon`, `color`, `state_color`, all standard row options, and special row types. Not supported yet: `header`, `footer`, `show_header_toggle`, and `theme`.
 
+### Editable text inputs
+
+Rows for `input_text` and `text` entities are rendered as inline editable rows: the entity name is shown in the info column and the input field is placed on the right, using the same row styling and input size variables:
+
+```yaml
+type: custom:statistic-entities
+entities:
+  - entity: input_text.gas_meter_fact
+    name: Gas meter reading
+```
+
+Changes are sent on change/Enter via `input_text.set_value` or `text.set_value`. Entity attributes `min`, `max`, `pattern`, and `mode: password` are applied, and the field is disabled when the entity is unavailable. The input value is updated from Home Assistant state changes unless the field is focused; a rejected service call reverts the field to the current state.
+
+To keep the native Home Assistant layout with the label inside the input field, specify the row type explicitly:
+
+```yaml
+entities:
+  - entity: input_text.gas_meter_fact
+    type: input-text-entity
+  - entity: text.note
+    type: text-entity
+```
+
+The size of these inputs is controlled by `--statistic-entities-input-width`, `--statistic-entities-input-max-width`, `--statistic-entities-input-height`, and `--statistic-entities-input-font-size`.
+
 ## Configuration
 
 ### Card options

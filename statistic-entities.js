@@ -67,8 +67,13 @@ const isPlainObject = (value) =>
 const isValidEntityId = (entityId) =>
   typeof entityId === "string" && VALID_ENTITY_ID.test(entityId);
 
+const INPUT_ROW_DOMAINS = new Set(["input_text", "text"]);
+
 const isExternalStatistic = (statisticId) =>
   typeof statisticId === "string" && statisticId.includes(":");
+
+const getEntityDomain = (entityId) =>
+  typeof entityId === "string" ? entityId.split(".", 1)[0] : "";
 
 const assertKnownKeys = (object, allowedKeys, label) => {
   for (const key of Object.keys(object)) {
@@ -377,6 +382,25 @@ const parseCardConfig = (config) => {
       item.period !== undefined ||
       item.energy_date_selection === true;
     const isTypedRow = item.type !== undefined;
+    const isInputRow =
+      !hasExplicitStatOptions &&
+      !isTypedRow &&
+      typeof item.entity === "string" &&
+      INPUT_ROW_DOMAINS.has(getEntityDomain(item.entity));
+
+    if (isInputRow) {
+      if (!isValidEntityId(item.entity)) {
+        throw new Error(`${label}: invalid entity "${item.entity}"`);
+      }
+      return {
+        kind: "input",
+        index,
+        entity: item.entity,
+        name: item.name,
+        icon: item.icon,
+      };
+    }
+
     const isStatRow =
       hasExplicitStatOptions ||
       (hasStatDefaults && !isTypedRow && item.entity !== undefined);
@@ -636,6 +660,37 @@ const CARD_STYLES = `
     text-overflow: ellipsis;
   }
 
+  .input-row .input-container {
+    flex: 0 1 auto;
+    display: flex;
+    justify-content: flex-end;
+    min-width: 0;
+    max-width: var(--statistic-entities-input-max-width, 60%);
+  }
+
+  .input-row .input-container input {
+    width: var(--statistic-entities-input-width, 180px);
+    max-width: 100%;
+    height: var(--statistic-entities-input-height, 56px);
+    padding: 0 8px;
+    box-sizing: border-box;
+    font-family: inherit;
+    font-size: var(--statistic-entities-input-font-size, inherit);
+    color: var(--primary-text-color);
+    background-color: var(--secondary-background-color);
+    border: 1px solid var(--divider-color);
+    border-radius: var(--ha-border-radius-md, 4px);
+    outline: none;
+  }
+
+  .input-row .input-container input:focus-visible {
+    border-color: var(--primary-color);
+  }
+
+  .input-row .input-container input:disabled {
+    opacity: 0.5;
+  }
+
   .state.error {
     color: var(--error-color, #db4437);
   }
@@ -729,6 +784,7 @@ class StatisticEntitiesCard extends HTMLElement {
     this._config = undefined;
     this._rows = [];
     this._rowViews = [];
+    this._inputRowViews = [];
     this._standardRowViews = [];
     this._styleEl = undefined;
     this._cardEl = undefined;
@@ -976,6 +1032,12 @@ class StatisticEntitiesCard extends HTMLElement {
       }
     }
     this._rowViews = [];
+    for (const view of this._inputRowViews) {
+      if (view.element.parentNode === this._statesEl) {
+        this._statesEl.removeChild(view.element);
+      }
+    }
+    this._inputRowViews = [];
     this._cleanupStandardRowStyleTimers();
     for (const view of this._standardRowViews) {
       if (view.wrapper.parentNode === this._statesEl) {
@@ -1000,6 +1062,10 @@ class StatisticEntitiesCard extends HTMLElement {
         };
         this._standardRowViews.push(view);
         this._statesEl.appendChild(wrapper);
+      } else if (row.kind === "input") {
+        const inputView = this._createInputRowView(row);
+        this._inputRowViews.push(inputView);
+        this._statesEl.appendChild(inputView.element);
       } else {
         const rowView = this._createRowView(row);
         this._rowViews.push(rowView);
@@ -1285,6 +1351,148 @@ class StatisticEntitiesCard extends HTMLElement {
     return { row, element, iconEl, infoEl, nameEl, stateEl, valueEl };
   }
 
+  _createInputRowView(row) {
+    const element = document.createElement("div");
+    element.className = "row input-row";
+    element.setAttribute("role", "listitem");
+    element.dataset.index = String(row.index);
+
+    const iconWrap = document.createElement("div");
+    iconWrap.className = "icon-wrap";
+    const iconEl = document.createElement("ha-icon");
+    iconEl.className = "entity-icon";
+    iconWrap.appendChild(iconEl);
+
+    const infoEl = document.createElement("div");
+    infoEl.className = "info";
+    const nameEl = document.createElement("span");
+    nameEl.className = "name";
+    infoEl.appendChild(nameEl);
+
+    const inputContainer = document.createElement("div");
+    inputContainer.className = "input-container";
+    const inputEl = document.createElement("input");
+    inputEl.type = "text";
+    inputEl.autocomplete = "off";
+    inputEl.addEventListener("change", () => {
+      this._handleInputChange(row, inputEl);
+    });
+    inputEl.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") {
+        inputEl.blur();
+      }
+    });
+    inputContainer.appendChild(inputEl);
+
+    element.append(iconWrap, infoEl, inputContainer);
+
+    return { row, element, iconEl, infoEl, nameEl, inputEl };
+  }
+
+  _isElementFocused(element) {
+    if (!element) {
+      return false;
+    }
+    const root =
+      typeof element.getRootNode === "function" ? element.getRootNode() : document;
+    return (
+      (root && root.activeElement === element) ||
+      document.activeElement === element
+    );
+  }
+
+  _updateInputRowView(view) {
+    const { row, inputEl } = view;
+    const icon = this._getRowIcon(row);
+    if (view.iconEl.getAttribute("icon") !== icon) {
+      view.iconEl.setAttribute("icon", icon);
+    }
+
+    const name = this._getRowName(row);
+    if (view.nameEl.textContent !== name) {
+      view.nameEl.textContent = name;
+    }
+    if (view.infoEl.title !== name) {
+      view.infoEl.title = name;
+    }
+
+    const stateObj = this._hass?.states?.[row.entity];
+    const attributes = stateObj?.attributes || {};
+    inputEl.disabled = !stateObj || stateObj.state === "unavailable";
+
+    const mode = attributes.mode === "password" ? "password" : "text";
+    if (inputEl.type !== mode) {
+      inputEl.type = mode;
+    }
+
+    if (attributes.min != null && Number.isFinite(Number(attributes.min))) {
+      inputEl.minLength = Number(attributes.min);
+    } else {
+      inputEl.removeAttribute("minlength");
+    }
+    if (attributes.max != null && Number.isFinite(Number(attributes.max))) {
+      inputEl.maxLength = Number(attributes.max);
+    } else {
+      inputEl.removeAttribute("maxlength");
+    }
+    if (typeof attributes.pattern === "string" && attributes.pattern) {
+      inputEl.setAttribute("pattern", attributes.pattern);
+    } else {
+      inputEl.removeAttribute("pattern");
+    }
+
+    if (!this._isElementFocused(inputEl)) {
+      const value =
+        !stateObj ||
+        stateObj.state === "unavailable" ||
+        stateObj.state === "unknown"
+          ? ""
+          : String(stateObj.state);
+      if (inputEl.value !== value) {
+        inputEl.value = value;
+      }
+    }
+  }
+
+  _handleInputChange(row, inputEl) {
+    if (!this._hass) {
+      return;
+    }
+    const stateObj = this._hass.states?.[row.entity];
+    if (!stateObj) {
+      return;
+    }
+    const domain = getEntityDomain(row.entity);
+    if (!INPUT_ROW_DOMAINS.has(domain)) {
+      return;
+    }
+    const value = inputEl.value ?? "";
+    if (value === stateObj.state) {
+      return;
+    }
+    try {
+      Promise.resolve(
+        this._hass.callService(domain, "set_value", {
+          entity_id: row.entity,
+          value,
+        })
+      ).catch((err) => {
+        console.warn(
+          `[statistic-entities] Failed to set value for ${row.entity}`,
+          err
+        );
+        if (stateObj.state !== "unavailable" && stateObj.state !== "unknown") {
+          inputEl.value = String(stateObj.state);
+        }
+      });
+    } catch (err) {
+      console.warn(
+        `[statistic-entities] Failed to set value for ${row.entity}`,
+        err
+      );
+    }
+  }
+
   _updateView() {
     if (!this._config) {
       return;
@@ -1317,6 +1525,10 @@ class StatisticEntitiesCard extends HTMLElement {
       if (this._headerEl.parentNode) {
         this._headerEl.remove();
       }
+    }
+
+    for (const view of this._inputRowViews) {
+      this._updateInputRowView(view);
     }
 
     for (const view of this._rowViews) {
@@ -1764,6 +1976,9 @@ class StatisticEntitiesCard extends HTMLElement {
     const stateObj = this._hass?.states?.[row.entity];
     if (stateObj?.attributes?.icon) {
       return stateObj.attributes.icon;
+    }
+    if (INPUT_ROW_DOMAINS.has(getEntityDomain(row.entity))) {
+      return "mdi:form-textbox";
     }
     const deviceClass = stateObj?.attributes?.device_class;
     if (deviceClass && DEVICE_CLASS_ICONS[deviceClass]) {
