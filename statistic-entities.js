@@ -669,6 +669,47 @@ const NATIVE_ROW_STYLE = `
   }
 `;
 
+/**
+ * Styles injected into native entity row shadow roots to control input
+ * fields and sliders (number, input_number, input_text, etc.).
+ */
+const NATIVE_INPUT_STYLE = `
+  .flex.box {
+    flex-grow: 0;
+    width: var(--statistic-entities-input-width, auto);
+  }
+
+  .flex.box ha-input {
+    width: 100%;
+    max-width: var(--statistic-entities-input-width, none);
+  }
+
+  hui-generic-entity-row > ha-input {
+    width: var(--statistic-entities-input-width, 100%);
+    max-width: var(--statistic-entities-input-width, none);
+    margin-inline-start: auto;
+  }
+
+  .flex ha-slider {
+    max-width: var(--statistic-entities-slider-max-width, 200px);
+  }
+
+  ha-input {
+    font-size: var(--statistic-entities-input-font-size, inherit);
+  }
+
+  ha-input::part(wa-base) {
+    height: var(--statistic-entities-input-height, 56px);
+  }
+
+  ha-input::part(wa-input) {
+    padding-top: var(
+      --statistic-entities-input-padding-top,
+      var(--ha-space-3)
+    );
+  }
+`;
+
 const NATIVE_ROW_STYLE_RETRY_MS = 100;
 const NATIVE_ROW_STYLE_MAX_ATTEMPTS = 10;
 
@@ -1123,6 +1164,21 @@ class StatisticEntitiesCard extends HTMLElement {
     return true;
   }
 
+  _injectNativeInputStyle(rowElement) {
+    const shadowRoot = rowElement.shadowRoot;
+    if (!shadowRoot) {
+      return false;
+    }
+    if (shadowRoot.querySelector("style[data-statistic-entities-input-style]")) {
+      return true;
+    }
+    const styleEl = document.createElement("style");
+    styleEl.setAttribute("data-statistic-entities-input-style", "");
+    styleEl.textContent = NATIVE_INPUT_STYLE;
+    shadowRoot.appendChild(styleEl);
+    return true;
+  }
+
   _scheduleNativeRowStyleRetry(view, renderToken) {
     if (view.styleTimer !== undefined) {
       return;
@@ -1149,6 +1205,8 @@ class StatisticEntitiesCard extends HTMLElement {
     if (!this._isStandardRowViewActive(view, renderToken)) {
       return;
     }
+
+    this._injectNativeInputStyle(element);
 
     const genericRows = this._findGenericRows(element);
     let applied = false;

@@ -228,8 +228,13 @@ To style **all rows** uniformly (both statistic rows and standard entities rows)
 | `--statistic-entities-row-icon-container-size` | `40px` | Icon container size (`state-badge`) and row height. |
 | `--statistic-entities-row-icon-size` | `24px` | Icon size (`--mdc-icon-size`). |
 | `--statistic-entities-row-font-size` | `inherit` | Row text font size. |
+| `--statistic-entities-input-width` | `auto` | Width of input fields in native rows (`number`, `input_number`, `input_text`). |
+| `--statistic-entities-input-height` | `56px` | Height of the `ha-input` field in native rows. |
+| `--statistic-entities-input-font-size` | `inherit` | Font size of input fields. |
+| `--statistic-entities-input-padding-top` | `var(--ha-space-3)` | Top padding of the inner input element. |
+| `--statistic-entities-slider-max-width` | `200px` | Maximum width of sliders in `number`/`input_number` rows. |
 
-The card applies these variables in its own statistic rows and automatically injects a small stylesheet into native `hui-generic-entity-row` shadow roots used by standard entities rows. Because CSS custom properties inherit through shadow DOM, setting the variables on `:host` is enough to style every row:
+The card applies these variables in its own statistic rows and automatically injects small stylesheets into native row shadow roots (both `hui-generic-entity-row` internals and row-level controls such as `ha-input` and `ha-slider`). Because CSS custom properties inherit through shadow DOM, setting the variables on `:host` is enough to style every row:
 
 ```yaml
 type: custom:statistic-entities
@@ -257,6 +262,9 @@ card_mod:
       --statistic-entities-row-info-padding-end: 4px;
       --statistic-entities-row-icon-container-size: 32px;
       --statistic-entities-row-icon-size: 18px;
+      --statistic-entities-input-width: 90px;
+      --statistic-entities-input-height: 40px;
+      --statistic-entities-slider-max-width: 120px;
     }
 ```
 
