@@ -448,13 +448,12 @@ const CARD_STYLES = `
     height: 100%;
     display: flex;
     flex-direction: column;
-    overflow: hidden;
+    justify-content: space-between;
   }
 
   .card-header {
     display: flex;
-    align-items: center;
-    padding: 16px 16px 8px;
+    justify-content: space-between;
   }
 
   .card-header[hidden] {
@@ -462,23 +461,16 @@ const CARD_STYLES = `
   }
 
   .title {
-    display: flex;
-    align-items: center;
-    gap: 8px;
     margin: 0;
+    font: inherit;
     min-width: 0;
-    font-size: var(--ha-font-size-xl, 1.25rem);
-    font-weight: var(--ha-font-weight-medium, 500);
-    line-height: 1.4;
-    color: var(--primary-text-color);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
 
   #header-icon {
-    flex: 0 0 auto;
-    color: var(--secondary-text-color);
+    padding: 0px 18px 0px 8px;
   }
 
   #header-icon[hidden] {
@@ -486,20 +478,20 @@ const CARD_STYLES = `
   }
 
   .states {
+    flex: 1;
+    min-height: 0;
+    overflow-x: hidden;
     display: flex;
     flex-direction: column;
-    flex: 1 1 auto;
-    min-height: 0;
-    gap: var(--entities-card-row-gap, var(--card-row-gap, 0px));
-    padding: 4px 0 12px;
+    gap: var(--entities-card-row-gap, var(--card-row-gap, 8px));
   }
 
   .row {
+    position: relative;
     display: flex;
     align-items: center;
-    padding: 0 16px;
-    min-height: 40px;
-    box-sizing: border-box;
+    flex-direction: row;
+    width: 100%;
     outline: none;
     transition: background-color 180ms ease-in-out;
   }
@@ -513,12 +505,14 @@ const CARD_STYLES = `
   }
 
   .icon-wrap {
-    display: flex;
+    display: inline-flex;
     align-items: center;
     justify-content: center;
     flex: 0 0 40px;
     width: 40px;
     height: 40px;
+    box-sizing: border-box;
+    border-radius: var(--state-badge-border-radius, 50%);
     color: var(--state-icon-color, #44739e);
   }
 
@@ -527,18 +521,17 @@ const CARD_STYLES = `
   }
 
   .info {
-    flex: 1 1 auto;
+    flex: 1 1 30%;
     min-width: 0;
     padding-inline-start: 16px;
     padding-inline-end: 8px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .name {
     display: block;
-    font-size: var(--ha-font-size-m, 14px);
-    font-weight: var(--ha-font-weight-normal, 400);
-    line-height: 1.4;
-    color: var(--primary-text-color);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -546,13 +539,9 @@ const CARD_STYLES = `
 
   .state {
     flex: 0 1 auto;
-    max-width: 55%;
-    text-align: right;
+    min-width: 0;
+    text-align: var(--float-end, right);
     direction: ltr;
-    font-size: var(--ha-font-size-m, 14px);
-    font-weight: var(--ha-font-weight-normal, 400);
-    line-height: 1.4;
-    color: var(--primary-text-color);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -772,11 +761,11 @@ class StatisticEntitiesCard extends HTMLElement {
       const titleTextEl = document.createElement("span");
       titleTextEl.id = "title-text";
 
-      titleEl.append(headerIconEl, titleTextEl);
+      titleEl.append(headerIconEl, document.createTextNode(" "), titleTextEl);
       headerEl.appendChild(titleEl);
 
       const statesEl = document.createElement("div");
-      statesEl.className = "states";
+      statesEl.className = "states card-content";
       statesEl.id = "states";
       statesEl.setAttribute("role", "list");
       statesEl.addEventListener("click", this._handleRowClick);
@@ -864,8 +853,11 @@ class StatisticEntitiesCard extends HTMLElement {
     const title = this._config.title;
     const icon = this._config.icon;
     const hasHeader = Boolean(title || icon);
-    this._headerEl.hidden = !hasHeader;
     if (hasHeader) {
+      this._headerEl.hidden = false;
+      if (!this._headerEl.parentNode && this._cardEl && this._statesEl) {
+        this._cardEl.insertBefore(this._headerEl, this._statesEl);
+      }
       this._titleEl.textContent = title ? String(title) : "";
       if (icon) {
         this._headerIconEl.hidden = false;
@@ -873,6 +865,11 @@ class StatisticEntitiesCard extends HTMLElement {
       } else {
         this._headerIconEl.hidden = true;
         this._headerIconEl.removeAttribute("icon");
+      }
+    } else {
+      this._headerEl.hidden = true;
+      if (this._headerEl.parentNode) {
+        this._headerEl.remove();
       }
     }
 

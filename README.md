@@ -190,13 +190,13 @@ card_mod:
     }
 ```
 
-The title font size can also be changed via the `--ha-font-size-xl` CSS variable:
+The title uses the same header typography as the standard entities card, so its font size can also be changed via the `--ha-card-header-font-size` CSS variable:
 
 ```yaml
 card_mod:
   style: |
     :host {
-      --ha-font-size-xl: 22px;
+      --ha-card-header-font-size: 22px;
     }
 ```
 
