@@ -672,22 +672,33 @@ const CARD_STYLES = `
     width: var(--statistic-entities-input-width, 180px);
     max-width: 100%;
     height: var(--statistic-entities-input-height, 56px);
-    padding: 0 8px;
+    padding: 0 var(--ha-space-4, 16px);
     box-sizing: border-box;
     font-family: inherit;
     font-size: var(--statistic-entities-input-font-size, inherit);
     color: var(--primary-text-color);
-    background-color: var(--secondary-background-color);
-    border: 1px solid var(--divider-color);
-    border-radius: var(--ha-border-radius-md, 4px);
+    background-color: transparent;
+    border: none;
+    border-bottom: 1px solid
+      var(--ha-color-border-neutral-loud, var(--divider-color));
+    border-radius: 0;
     outline: none;
+    transition:
+      border-color 150ms ease-in-out,
+      background-color 150ms ease-in-out;
   }
 
+  .input-row .input-container input:hover:not(:disabled) {
+    background-color: var(--ha-color-form-background-hover, transparent);
+  }
+
+  .input-row .input-container input:focus,
   .input-row .input-container input:focus-visible {
-    border-color: var(--primary-color);
+    border-bottom: 2px solid var(--primary-color);
   }
 
   .input-row .input-container input:disabled {
+    background-color: var(--ha-color-form-background-disabled, transparent);
     opacity: 0.5;
   }
 
